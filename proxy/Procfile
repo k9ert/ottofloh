@@ -1,0 +1,4 @@
+# Deploy with the service root directory set to "proxy/" (recommended):
+web: uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}
+# If the host builds from the repository root instead, use:
+#   web: uvicorn proxy.main:app --host 0.0.0.0 --port ${PORT:-8000}

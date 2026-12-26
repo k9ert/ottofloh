@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <meta name="referrer" content="no-referrer">
+    <title>Anmeldung verwalten - Ottobrunner Hofflohmarkt 2026</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="registration.css">
+    <style>
+        .manage-details th { width: 35%; font-weight: bold; }
+        .manage-section { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid rgba(0, 0, 0, 0.1); }
+        .manage-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+        .manage-actions .btn { margin-top: 0; }
+        #manage-loading { display: block; text-align: center; margin: 2rem 0; }
+        #offer-counter { text-align: right; }
+        @media (max-width: 576px) {
+            .container { padding: 20px 15px; }
+            .manage-details th, .manage-details td { display: block; width: 100%; }
+            .manage-details th { border-bottom: 0; padding-bottom: 0; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Anmeldung verwalten</h1>
+
+        <div id="manage-loading" role="status" aria-live="polite">
+            <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;">
+                <span class="visually-hidden">Wird geladen...</span>
+            </div>
+            <p class="mt-2">Ihre Anmeldung wird geladen...</p>
+        </div>
+
+        <div id="load-error" class="text-center" style="display: none; margin: 2rem 0;" role="alert">
+            <div class="icon-large text-danger" aria-hidden="true">✗</div>
+            <h2>Anmeldung konnte nicht geladen werden</h2>
+            <p class="lead" id="load-error-details">Der Link ist möglicherweise ungültig oder abgelaufen.</p>
+            <p>Bitte überprüfen Sie den Link in Ihrer E-Mail oder kontaktieren Sie uns direkt.</p>
+            <a href="index.html" class="btn btn-primary mt-3">Zurück zur Startseite</a>
+        </div>
+
+        <div id="manage-content" style="display: none;">
+            <div id="flash" class="alert" role="status" aria-live="polite" style="display: none;"></div>
+
+            <div id="cancelled-notice" class="alert alert-warning" role="status" style="display: none;">
+                <strong>Ihr Stand wurde storniert.</strong>
+                Ihr Angebot kann nicht mehr bearbeitet werden. Wenn Sie doch teilnehmen möchten,
+                kontaktieren Sie uns bitte direkt.
+            </div>
+
+            <div id="unconfirmed-notice" class="alert alert-info" role="status" style="display: none;">
+                Ihre Anmeldung ist noch nicht bestätigt. Bitte klicken Sie zuerst auf den
+                Bestätigungslink in Ihrer E-Mail, um Ihr Angebot bearbeiten zu können.
+            </div>
+
+            <h2 class="h4">Ihre Angaben</h2>
+            <table class="table manage-details">
+                <tbody>
+                    <tr><th scope="row">Name</th><td id="detail-name"></td></tr>
+                    <tr><th scope="row">Adresse</th><td id="detail-address"></td></tr>
+                    <tr><th scope="row">Status</th><td id="detail-status"></td></tr>
+                </tbody>
+            </table>
+
+            <section class="manage-section" aria-labelledby="offer-heading">
+                <h2 class="h4" id="offer-heading">Angebot bearbeiten</h2>
+                <p>Beschreiben Sie, was Sie an Ihrem Stand anbieten. Diese Beschreibung erscheint auf der Flohmarkt-Karte.</p>
+                <form id="offer-form" novalidate>
+                    <div class="form-group">
+                        <label for="offer">Ihr Angebot</label>
+                        <textarea class="form-control" id="offer" name="offer" rows="4" maxlength="500"
+                                  aria-describedby="offer-help offer-counter"></textarea>
+                        <small class="form-text" id="offer-help">Zum Beispiel: Kinderkleidung, Bücher, Spielzeug.</small>
+                        <small class="form-text" id="offer-counter"></small>
+                    </div>
+                    <div class="alert alert-danger" id="offer-error" role="alert"></div>
+                    <button type="submit" class="btn btn-primary" id="save-offer">Änderungen speichern</button>
+                </form>
+            </section>
+
+            <section class="manage-section" aria-labelledby="cancel-heading" id="cancel-section">
+                <h2 class="h4" id="cancel-heading">Stand stornieren</h2>
+                <p>Wenn Sie nicht mehr teilnehmen können, können Sie Ihren Stand hier stornieren.</p>
+                <button type="button" class="btn btn-outline-danger" id="cancel-start">Stand stornieren</button>
+
+                <div id="cancel-confirm" class="alert alert-danger" style="display: none;" role="alertdialog"
+                     aria-labelledby="cancel-confirm-text" tabindex="-1">
+                    <p id="cancel-confirm-text"><strong>Möchten Sie Ihren Stand wirklich stornieren?</strong>
+                        Diese Aktion kann auf dieser Seite nicht rückgängig gemacht werden.</p>
+                    <div class="manage-actions">
+                        <button type="button" class="btn btn-danger" id="cancel-yes">Ja, Stand stornieren</button>
+                        <button type="button" class="btn btn-secondary" id="cancel-no">Abbrechen</button>
+                    </div>
+                </div>
+                <div class="alert alert-danger" id="cancel-error" role="alert"></div>
+            </section>
+
+            <p class="mt-4"><a href="index.html">Zurück zur Startseite</a></p>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        'use strict';
+
+        // URL of the deployed Python proxy (proxy/). Replace the placeholder after deployment.
+        const DEFAULT_PROXY_URL = 'https://YOUR-PROXY-HOST.example';
+        const MAX_OFFER_LENGTH = 500;
+
+        const STATUS_LABELS = {
+            'new': 'Noch nicht bestätigt',
+            'confirmed': 'Bestätigt',
+            'cancelled': 'Storniert'
+        };
+
+        const params = new URLSearchParams(window.location.search);
+        const token = (params.get('token') || '').trim();
+
+        // Optional ?api= override, only honoured for local development hosts,
+        // so a crafted link cannot send the token to a foreign server.
+        function resolveProxyUrl() {
+            const override = params.get('api');
+            if (override) {
+                try {
+                    const u = new URL(override);
+                    const localPage = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+                    if (localPage && ['localhost', '127.0.0.1'].includes(u.hostname) && /^https?:$/.test(u.protocol)) {
+                        return u.origin;
+                    }
+                } catch (e) { /* ignore invalid override */ }
+            }
+            if (['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+                return 'http://localhost:8000';
+            }
+            return DEFAULT_PROXY_URL.replace(/\/+$/, '');
+        }
+        const PROXY_URL = resolveProxyUrl();
+
+        const $ = (id) => document.getElementById(id);
+        const loading = $('manage-loading');
+        const loadError = $('load-error');
+        const loadErrorDetails = $('load-error-details');
+        const content = $('manage-content');
+        const flash = $('flash');
+        const offerForm = $('offer-form');
+        const offerInput = $('offer');
+        const offerCounter = $('offer-counter');
+        const offerError = $('offer-error');
+        const saveButton = $('save-offer');
+        const cancelSection = $('cancel-section');
+        const cancelStart = $('cancel-start');
+        const cancelConfirm = $('cancel-confirm');
+        const cancelYes = $('cancel-yes');
+        const cancelNo = $('cancel-no');
+        const cancelError = $('cancel-error');
+
+        let current = null;
+
+        function showLoadError(message) {
+            loading.style.display = 'none';
+            content.style.display = 'none';
+            if (message) loadErrorDetails.textContent = message;
+            loadError.style.display = 'block';
+        }
+
+        function showFlash(message, kind) {
+            flash.className = 'alert alert-' + (kind || 'success');
+            flash.textContent = message;
+            flash.style.display = 'block';
+        }
+
+        function hideFlash() {
+            flash.style.display = 'none';
+        }
+
+        function setInlineError(el, message) {
+            el.textContent = message || '';
+            el.style.display = message ? 'block' : 'none';
+        }
+
+        function updateCounter() {
+            offerCounter.textContent = offerInput.value.length + ' / ' + MAX_OFFER_LENGTH + ' Zeichen';
+        }
+
+        function render(data) {
+            current = data;
+            $('detail-name').textContent = data.name || '';
+            $('detail-address').textContent = data.address || '';
+            const status = data.cancelled ? 'cancelled' : (data.status || '');
+            $('detail-status').textContent = STATUS_LABELS[status] || status;
+
+            const cancelled = !!data.cancelled;
+            const editable = !!data.editable;
+            $('cancelled-notice').style.display = cancelled ? 'block' : 'none';
+            $('unconfirmed-notice').style.display = (!cancelled && !editable) ? 'block' : 'none';
+
+            offerInput.value = data.offer || '';
+            offerInput.disabled = !editable;
+            saveButton.disabled = !editable;
+            updateCounter();
+
+            cancelSection.style.display = cancelled ? 'none' : 'block';
+            cancelConfirm.style.display = 'none';
+            cancelStart.style.display = 'inline-block';
+            setInlineError(cancelError, '');
+            setInlineError(offerError, '');
+        }
+
+        async function apiRequest(path, options) {
+            let response;
+            try {
+                response = await fetch(PROXY_URL + path, options);
+            } catch (e) {
+                throw new Error('Der Server ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.');
+            }
+            let result = null;
+            try {
+                result = await response.json();
+            } catch (e) {
+                result = null;
+            }
+            if (!response.ok || !result || result.ok === false) {
+                const err = new Error((result && result.error) || 'Es ist ein Fehler aufgetreten. Bitte versuchen Sie es später erneut.');
+                err.status = response.status;
+                throw err;
+            }
+            return result;
+        }
+
+        async function loadDetails() {
+            const data = await apiRequest('/manage-offer?token=' + encodeURIComponent(token), { method: 'GET' });
+            loading.style.display = 'none';
+            content.style.display = 'block';
+            render(data);
+        }
+
+        offerInput.addEventListener('input', updateCounter);
+
+        offerForm.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            hideFlash();
+            setInlineError(offerError, '');
+            const offer = offerInput.value.trim();
+            if (!offer) {
+                setInlineError(offerError, 'Bitte beschreiben Sie Ihr Angebot.');
+                offerInput.focus();
+                return;
+            }
+            if (offer.length > MAX_OFFER_LENGTH) {
+                setInlineError(offerError, 'Das Angebot darf höchstens ' + MAX_OFFER_LENGTH + ' Zeichen lang sein.');
+                return;
+            }
+            saveButton.disabled = true;
+            try {
+                const result = await apiRequest('/manage-offer', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token: token, offer: offer })
+                });
+                render(result);
+                showFlash(result.message || 'Ihr Angebot wurde gespeichert.', 'success');
+            } catch (err) {
+                setInlineError(offerError, err.message);
+                if (err.status === 409) {
+                    await loadDetails().catch(() => {});
+                }
+            } finally {
+                if (current && current.editable) saveButton.disabled = false;
+            }
+        });
+
+        cancelStart.addEventListener('click', function () {
+            hideFlash();
+            setInlineError(cancelError, '');
+            cancelStart.style.display = 'none';
+            cancelConfirm.style.display = 'block';
+            cancelConfirm.focus();
+        });
+
+        cancelNo.addEventListener('click', function () {
+            cancelConfirm.style.display = 'none';
+            cancelStart.style.display = 'inline-block';
+            cancelStart.focus();
+        });
+
+        cancelYes.addEventListener('click', async function () {
+            cancelYes.disabled = true;
+            cancelNo.disabled = true;
+            try {
+                const result = await apiRequest('/cancel-stand', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token: token })
+                });
+                render(result);
+                showFlash(result.message || 'Ihr Stand wurde storniert.', 'success');
+            } catch (err) {
+                setInlineError(cancelError, err.message);
+            } finally {
+                cancelYes.disabled = false;
+                cancelNo.disabled = false;
+            }
+        });
+
+        if (!token) {
+            showLoadError('Kein Token gefunden. Bitte überprüfen Sie den Link in Ihrer E-Mail.');
+            return;
+        }
+        if (!/^[A-Za-z0-9_-]{10,64}$/.test(token)) {
+            showLoadError('Der Link ist ungültig oder abgelaufen.');
+            return;
+        }
+        loadDetails().catch((err) => showLoadError(err.message));
+    })();
+    </script>
+</body>
+</html>
